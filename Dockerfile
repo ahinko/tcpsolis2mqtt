@@ -5,7 +5,7 @@
 # reads the alpine minor as a number, so python and alpine move together to the newest
 # tag that exists. tests/test_python_version.py fails if the two stop matching. The
 # deployment pins a digest in the homelab repo, so reproducibility lives there.
-FROM python:3.15.2-alpine3.24
+FROM python:3.15.3-alpine3.25
 
 WORKDIR /usr/app/src
 
