@@ -1,5 +1,5 @@
 arrow==1.4.0
-environs==15.2.0
+environs==15.3.0
 marshmallow==4.4.0
 paho-mqtt==2.2.0
 pymodbus==3.16.3
