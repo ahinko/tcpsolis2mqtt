@@ -14,7 +14,7 @@ persists.
 
 import pytest
 
-from app import DEBOUNCE_POLLS
+from app import DEBOUNCE_POLLS, DEBOUNCE_SECONDS
 
 
 @pytest.fixture
@@ -23,18 +23,55 @@ def yesterday(sensors_config):
 
 
 @pytest.fixture
-def poll(make_app, yesterday):
-    """Feed readings to the debounce, returning which of them would be published."""
+def poll(make_app, yesterday, clock):
+    """Feed readings to the debounce, returning which of them would be published.
 
-    def _poll(*values):
+    The readings arrive `interval` seconds apart, 30 being the default poll_interval.
+    """
+
+    def _poll(*values, interval=30):
         app = make_app()
-        return [app.value_is_settled(yesterday, value) for value in values]
+        published = []
+
+        for value in values:
+            published.append(app.value_is_settled(yesterday, value))
+            clock.advance(interval)
+
+        return published
 
     return _poll
 
 
 def test_a_new_value_has_to_repeat_before_it_is_published(poll):
     assert poll(*[98.8] * DEBOUNCE_POLLS) == [False] * (DEBOUNCE_POLLS - 1) + [True]
+
+
+def test_a_fast_interval_still_waits_the_full_window(poll):
+    # Three polls 10 seconds apart are 20 seconds, which used to be enough. The
+    # value has to hold DEBOUNCE_SECONDS as well, so it settles on the 7th sighting,
+    # which is 60 seconds after the first.
+    published = poll(*[98.8] * 8, interval=10)
+
+    assert published == [False] * 6 + [True, True]
+    assert DEBOUNCE_SECONDS == 60
+
+
+def test_a_slow_interval_still_needs_every_poll(poll):
+    # At 60 seconds the second poll is already 60 seconds in. Time alone would
+    # settle there, which is weaker than the three polls it takes today.
+    assert poll(*[98.8] * 3, interval=60) == [False, False, True]
+
+
+def test_a_fast_flapping_pair_publishes_neither(poll):
+    assert poll(*[81.0, 103.2] * 6, interval=10) == [False] * 12
+
+
+def test_a_change_of_value_restarts_the_window(poll):
+    # 98.8 has held for 50 seconds when 103.2 interrupts it. The 103.2 that follows
+    # gets a window of its own rather than inheriting the elapsed time.
+    published = poll(*[98.8] * 6, *[103.2] * 7, interval=10)
+
+    assert published[6:] == [False] * 6 + [True]
 
 
 def test_a_settled_value_keeps_publishing(poll):

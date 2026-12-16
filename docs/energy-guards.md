@@ -90,7 +90,7 @@ All in `app/app.py`.
   - **never decreasing**, for a counter with no `resets:`. A decrease there is a
     fault, not a reading.
 - `value_is_settled()`, for finished period totals, requires a new value to hold
-  across three polls before publishing it.
+  across three polls and at least 60 seconds before publishing it.
 - `response_is_dead()` discards a response where every register is zero.
 - `load_state()` restores the above across a restart from retained topics under
   `{prefix}/_state/`, plus the lifetime counter's floor from its own value topic.
@@ -130,6 +130,13 @@ While those three sensors still had `state_class: total_increasing`, each
 `81 -> 103.2` excursion was recorded as +22.2 kWh of real growth, about 89 kWh of
 phantom energy on 2026-07-28 alone. Removing the state class stopped the damage.
 The debounce is the cosmetic half.
+
+The window is three polls *and* 60 seconds, whichever is later. Polls alone made
+the guard's strength follow `poll_interval`: 120 seconds at 60, 60 at 30, 20 at 10,
+so lowering the interval weakened it as a side effect. Seconds alone would settle on
+the second poll at 60. Together the guard is what it always was at 30 and above and
+only gets stricter below. 60 is what three polls at 30 come to, the first and third
+sightings being two intervals apart.
 
 ## Availability
 
@@ -328,7 +335,7 @@ had restarted since and `kubectl logs -p` had nothing. That trace is encoded in
   the sensor for about three months, since climbing back to 39901 needs that much
   plausibility allowance.
 - The debounce is not restored across a restart, so a finished period total takes
-  three polls to appear after one. Home Assistant shows the retained value
+  three polls, and at least 60 seconds, to appear after one. Home Assistant shows the retained value
   meanwhile, which is the same value except in the case the debounce exists for.
 
 ## A misdiagnosis worth keeping

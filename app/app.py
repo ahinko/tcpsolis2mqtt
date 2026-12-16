@@ -61,10 +61,19 @@ KEEPALIVE_IDLE = 30
 KEEPALIVE_INTERVAL = 5
 KEEPALIVE_PROBES = 3
 
-# How many polls a finished period's total has to hold a new value before it is
-# believed. A rollover happens once a day at most and then persists, so a value that
-# appears for one poll and vanishes is the datalogger, not the inverter.
+# How long a finished period's total has to hold a new value before it is believed:
+# at least this many polls in a row, and at least this many seconds. A rollover
+# happens once a day at most and then persists, so a value that appears for one poll
+# and vanishes is the datalogger, not the inverter.
+#
+# Both, because each covers the other's blind spot. Counting only polls made the
+# window depend on poll_interval: three polls are 120 seconds at 60 and 20 at 10, so
+# lowering the interval quietly weakened the guard. Counting only seconds would let a
+# slow interval settle on its second poll. The seconds are what three polls at the
+# default poll_interval of 30 come to (the first and third are 60 apart), so nothing
+# changes there, and a shorter interval can only make the guard wait longer.
 DEBOUNCE_POLLS = 3
+DEBOUNCE_SECONDS = 60
 
 # What a reading means once the datalogger stops answering, by what the reading is.
 #
@@ -834,13 +843,21 @@ class App:
             self.pending_value.pop(name, None)
             return True
 
-        pending, seen = self.pending_value.get(name, (None, 0))
-        seen = seen + 1 if value == pending else 1
+        now = monotonic()
+        pending, seen, first_seen = self.pending_value.get(name, (None, 0, now))
 
-        if seen < DEBOUNCE_POLLS:
-            self.pending_value[name] = (value, seen)
+        if value == pending:
+            seen += 1
+        else:
+            seen, first_seen = 1, now
+
+        held = now - first_seen
+
+        if seen < DEBOUNCE_POLLS or held < DEBOUNCE_SECONDS:
+            self.pending_value[name] = (value, seen, first_seen)
             logging.info(
-                f"Holding {name}: {value} seen {seen} of {DEBOUNCE_POLLS} times"
+                f"Holding {name}: {value} seen {seen} times over {round(held)}s, "
+                f"needs {DEBOUNCE_POLLS} over {DEBOUNCE_SECONDS}s"
             )
             return False
 
